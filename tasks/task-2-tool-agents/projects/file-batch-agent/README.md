@@ -1,8 +1,11 @@
 # File Batch Agent
 
-本地多步骤 Markdown 文件处理 Agent。Harness 按固定顺序调用工具：列出文件、逐个读取并筛选段落；每一步在终端显示 Action/Observation。模型只负责根据所有命中段落生成总结，Python 校验总结非空后写入新文件。
+本项目提供两个版本的本地多步骤 Markdown 文件处理 Agent。
 
-本项目有意让 Python 控制流程顺序，而不是让小模型自由连续生成工具 Action。这样仍能学习多步骤工具执行、Observation 汇总、模型生成和状态控制，同时避免模型跳步、重复调用或提交空参数。
+- `main.py`（3.0 稳定流程版）：Harness 固定顺序调用工具，模型只负责生成总结。
+- `main_agent.py`（3.1 模型规划版）：模型每轮决定一个 JSON Action；Python 校验并执行工具，再将 Observation 回传模型，直到模型报告完成或达到步数上限。
+
+3.0 用于观察确定性 Harness 如何稳定执行固定工作流；3.1 用于练习模型自主拆解任务、逐轮调用工具和利用 Observation。两个版本共用相同的文件工具和安全边界。
 
 ## 安全范围
 
@@ -20,13 +23,19 @@ python -m pip install -r requirements.txt
 python main.py
 ```
 
+运行模型规划版 3.1：
+
+```powershell
+python main_agent.py
+```
+
 示例任务：
 
 ```text
 找出 agent_workspace 中所有 Markdown 文件里包含“Agent”的段落，整理成学习总结并保存为 agent-summary.md。
 ```
 
-测试：
+测试（两个版本）：
 
 ```powershell
 python -m unittest discover -s tests -v

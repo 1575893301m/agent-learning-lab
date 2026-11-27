@@ -1,18 +1,20 @@
-from datetime import datetime
-import json
-from pathlib import Path
-import re
-from typing import TypedDict
+"""本地待办 Agent：模型选择工具，Python 负责校验、执行和持久化。"""
 
-import ollama
+import json  # 读写本地 JSON 待办数据。
+from pathlib import Path  # 管理项目目录和数据文件路径。
+import re  # 清理模型可能输出的 JSON 代码块。
+from typing import TypedDict  # 描述待办对象的字段结构。
 
-MODEL = "qwen2.5:3b"
-PROJECT_ROOT = Path(__file__).resolve().parent
-DATA_FILE = PROJECT_ROOT / "data" / "todos.json"
-MAX_STEPS = 3
+import ollama  # 调用本地 Ollama 模型。
+
+MODEL = "qwen2.5:3b"  # 使用的本地模型。
+PROJECT_ROOT = Path(__file__).resolve().parent  # 项目根目录。
+DATA_FILE = PROJECT_ROOT / "data" / "todos.json"  # 待办持久化文件。
+MAX_STEPS = 3  # 限制模型请求次数，防止循环失控。
 
 
 class Todo(TypedDict):
+    """一个待办事项必须包含的字段。"""
     id: int
     content: str
     time: str
@@ -33,11 +35,12 @@ SYSTEM_PROMPT = """
 
 
 def _read_todos(data_file: Path = DATA_FILE) -> list[Todo]:
-    path = Path(data_file)
+    # 从 JSON 文件读取当前状态；文件不存在时视为空列表。
+    path = Path(data_file)  # 统一把传入路径转换为 Path 对象。
     if not path.exists():
         return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))  # 文件文本 -> Python 列表/字典。
     except (OSError, json.JSONDecodeError) as error:
         raise ValueError(f"待办数据文件无法读取：{error}") from error
     if not isinstance(data, list):
@@ -46,18 +49,21 @@ def _read_todos(data_file: Path = DATA_FILE) -> list[Todo]:
 
 
 def _write_todos(todos: list[Todo], data_file: Path = DATA_FILE) -> None:
+    # 确保父目录存在，再把更新后的待办列表写回磁盘。
     path = Path(data_file)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)  # 没有 data 目录时自动创建。
+    # ensure_ascii=False 保留中文；indent=2 让 JSON 便于人工阅读。
     path.write_text(json.dumps(todos, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def add_todo(content: str, time: str, data_file: Path = DATA_FILE) -> str:
+    # 新增待办：校验内容后分配新编号并持久化。
     content = content.strip()
     time = time.strip()
     if not content or not time:
         return "新增失败：待办内容和时间都不能为空。"
     todos = _read_todos(data_file)
-    next_id = max((todo["id"] for todo in todos), default=0) + 1
+    next_id = max((todo["id"] for todo in todos), default=0) + 1  # 在历史最大编号上加一。
     todo: Todo = {"id": next_id, "content": content, "time": time, "done": False}
     todos.append(todo)
     _write_todos(todos, data_file)
@@ -65,6 +71,7 @@ def add_todo(content: str, time: str, data_file: Path = DATA_FILE) -> str:
 
 
 def list_todos(data_file: Path = DATA_FILE) -> str:
+    # 查询工具只读取数据，不改变待办状态。
     todos = _read_todos(data_file)
     if not todos:
         return "当前没有待办事项。"
@@ -82,6 +89,7 @@ def update_todo(
     done: bool | None = None,
     data_file: Path = DATA_FILE,
 ) -> str:
+    # 只更新用户实际提供的字段，未提供的字段保持原值。
     if content is None and time is None and done is None:
         return "修改失败：没有提供要修改的字段。"
     if content is not None and not content.strip():
@@ -103,8 +111,9 @@ def update_todo(
 
 
 def delete_todo(todo_id: int, data_file: Path = DATA_FILE) -> str:
+    # 根据编号过滤列表，从而删除指定待办。
     todos = _read_todos(data_file)
-    remaining = [todo for todo in todos if todo["id"] != todo_id]
+    remaining = [todo for todo in todos if todo["id"] != todo_id]  # 保留所有不是目标编号的项目。
     if len(remaining) == len(todos):
         return f"删除失败：没有编号为 {todo_id} 的待办。"
     _write_todos(remaining, data_file)
@@ -112,7 +121,8 @@ def delete_todo(todo_id: int, data_file: Path = DATA_FILE) -> str:
 
 
 def _parse_action(content: str) -> dict:
-    candidate = content.strip()
+    # 将模型输出的 JSON 文本解析为 Python 字典。
+    candidate = content.strip()  # 去掉模型输出首尾空白，便于解析。
     candidate = re.sub(r"^```(?:json)?\s*|\s*```$", "", candidate, flags=re.IGNORECASE)
     try:
         action = json.loads(candidate)
@@ -124,7 +134,8 @@ def _parse_action(content: str) -> dict:
 
 
 def execute_action(action: dict, data_file: Path = DATA_FILE) -> str:
-    name = action.get("action")
+    # 工具路由：根据 action 字段选择真正要执行的 Python 函数。
+    name = action.get("action")  # action 决定要调用哪一个 Python 工具。
     if name == "add_todo":
         if set(action) != {"action", "content", "time"}:
             return "调用失败：add_todo 需要且只接受 content、time 参数。"
@@ -167,6 +178,7 @@ def _format_tool_observation(result: str) -> str:
 
 
 def react_todo_agent(user_input: str, max_steps: int = MAX_STEPS) -> str:
+    # Agent 主循环：模型选工具，Python 校验并执行，结果回填给模型。
     help_patterns = ("可以输入", "有哪些指令", "能做什么", "支持什么", "怎么使用", "使用帮助")
     if any(pattern in user_input for pattern in help_patterns):
         return (
@@ -183,8 +195,9 @@ def react_todo_agent(user_input: str, max_steps: int = MAX_STEPS) -> str:
     ]
     observation_received = False
 
-    for _ in range(max_steps):
-        response = ollama.chat(model=MODEL, messages=messages, stream=False)
+    for step in range(max_steps):  # 每一轮是“模型决策 -> 工具执行 -> Observation 回填”。
+        # 每轮模型都能看到之前的用户问题和工具 Observation。
+        response = ollama.chat(model=MODEL, messages=messages, stream=False)  # 让模型选择工具或结束。
         content = response["message"]["content"].strip()
         print(f"\n--- Agent step ---\n{content}")
 
@@ -200,6 +213,7 @@ def react_todo_agent(user_input: str, max_steps: int = MAX_STEPS) -> str:
             continue
 
         try:
+            # 先解析结构化 Action，再交给 execute_action 做参数校验和路由。
             action = _parse_action(content)
         except ValueError as error:
             return f"模型工具调用格式错误：{error}。本轮没有执行任何待办操作，请重新输入指令。"
