@@ -44,9 +44,18 @@
 
 | Task 1 | 已完成并合并到 GitHub |
 
-| Task 2 | 三个项目已实现、测试并运行验证，待 GitHub 收尾 |
+| Task 2 | 工具项目与模型规划批处理已实现并上传 |
 
-| Task 3 | 未开始 |
+| Task 3 | 短期记忆与错误重试已实现，9 项测试通过 |
 
-| Task 4 | 未开始 |
+| Task 4 | 项目 6～9 已实现，18 项测试通过 |
+| Task 5 | 已运行经典范式和 LangGraph 示例，持续学习中 |
+
+## 项目入口
+
+- [Task 3 运行说明](tasks/task-3-memory-retry/README.md)
+- [Task 4 四个项目](tasks/task-4-advanced-agents/README.md)
+- [Task 5 框架实践与来源说明](tasks/task-5-hello-agents/README.md)
+
+Task 1～4 使用原生 Python 实现核心流程，Task 5 开始学习框架。配置密钥、虚拟环境与私人工作数据不上传。Task 5 代码快照保留上游许可证和来源。
 
